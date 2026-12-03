@@ -23,6 +23,7 @@ OPERATIONS = {
     "care.inspect": (care_rules.review, READ),
     "care.coverage": (care_rules.coverage, READ),
     "lookup.search": (retrieval.search, READ),
+    "lookup.renew": (retrieval.renew, WORK),
     "lookup.choose": (retrieval.select, WORK),
     "lookup.view": (retrieval.detail, READ),
     "lookup.quote": (retrieval.source_quote, READ),

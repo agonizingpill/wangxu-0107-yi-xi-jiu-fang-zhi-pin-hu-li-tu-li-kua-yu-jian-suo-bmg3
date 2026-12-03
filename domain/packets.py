@@ -51,6 +51,22 @@ def issue(conn, body, _role):
     lookup = reference(body, "lookup")
     packet = reference(body, "packet")
     purpose = word(body, "requested_for", minimum=5, maximum=180)
+    # A lost issue receipt is retried against the original packet: never create a second data packet.
+    existing = conn.execute("SELECT code,lookup_code FROM care_packets WHERE code=?", (packet,)).fetchone()
+    if existing:
+        if existing["lookup_code"] != lookup:
+            raise BusinessError("This packet reference already serves another lookup", code="packet_conflict")
+        saved = record(conn, packet)
+        state = validation(conn, saved)
+        # Once the original packet is stale, report status only and do not re-issue its content.
+        if state["status"] != "current":
+            return {"packet": packet, "status": state["status"], "reason": state.get("reason"),
+                    "digest": saved["digest"], "replayed": True}
+        return {"packet": packet, "status": "current", "digest": saved["digest"],
+                "content": state["content"], "replayed": True}
+    if conn.execute("SELECT 1 FROM care_packets WHERE lookup_code=?", (lookup,)).fetchone():
+        raise BusinessError("This lookup already has an evidence packet; reuse its reference",
+                            code="packet_conflict")
     result, intake, scope = retrieval.fresh(conn, lookup)
     selected = selected_variant(conn, result, scope)
     body = build_content(conn, selected, intake, scope, purpose)
@@ -59,7 +75,7 @@ def issue(conn, body, _role):
         "INSERT INTO care_packets(code,lookup_code,accession,version_digest,packet,digest) VALUES (?,?,?,?,?,?)",
         (packet, lookup, intake["code"], result["version_digest"], packed(body), checksum),
     )
-    return {"packet": packet, "status": "current", "digest": checksum, "content": body}
+    return {"packet": packet, "status": "current", "digest": checksum, "content": body, "replayed": False}
 
 
 def validation(conn, row):

@@ -46,12 +46,45 @@ def initialize(conn):
             ).fetchone():
                 continue
             for sql in statements(path):
-                conn.execute(sql)
+                guard = guarded_step(conn, sql)
+                if guard is not None:
+                    marker, exists = guard
+                    if exists:
+                        conn.execute(
+                            "INSERT OR IGNORE INTO service_metadata VALUES (?, 'applied')", (marker,),
+                        )
+                        continue
+                    conn.execute(guard_sql(sql))
+                    conn.execute(
+                        "INSERT OR IGNORE INTO service_metadata VALUES (?, 'applied')", (marker,),
+                    )
+                else:
+                    conn.execute(sql)
             conn.execute("INSERT INTO service_metadata VALUES (?, 'applied')", (key,))
         conn.commit()
     except BaseException:
         conn.rollback()
         raise
+
+
+def guarded_step(conn, sql):
+    """A `-- @guard <marker> <existence-sql>` prefix makes one statement idempotent.
+
+    The statement runs only when the existence query returns no row; once applied (or already
+    present) the marker is recorded, so replaying a migration never repeats a one-way change.
+    """
+    head, _, body = sql.partition("\n")
+    tokens = head.split(None, 3)
+    if len(tokens) < 4 or tokens[1] != "@guard":
+        return None
+    marker, existence = tokens[2], tokens[3]
+    if conn.execute("SELECT 1 FROM service_metadata WHERE name=?", (marker,)).fetchone():
+        return marker, True
+    return marker, conn.execute(existence).fetchone() is not None
+
+
+def guard_sql(sql):
+    return sql.split("\n", 1)[1].strip()
 
 
 def connect(path=None):

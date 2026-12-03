@@ -90,7 +90,12 @@ CREATE TABLE lookup_sessions(
     version_digest TEXT NOT NULL,
     hits TEXT NOT NULL,
     selected_term TEXT,
+    manual_selection INTEGER NOT NULL DEFAULT 0 CHECK(manual_selection IN (0,1)),
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE lookup_renewals(
+    prior_lookup TEXT PRIMARY KEY REFERENCES lookup_sessions(code),
+    renewed_lookup TEXT UNIQUE REFERENCES lookup_sessions(code)
 );
 CREATE TABLE care_packets(
     code TEXT PRIMARY KEY,
